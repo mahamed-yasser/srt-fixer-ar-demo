@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>مُصلح الترجمة العربية SRT</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1b2430;--mut:#5d6b7a;--acc:#0f6b5c;--line:#dde2e8;--chg:#fff4c2}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,"Segoe UI",Tahoma,sans-serif}
+header{padding:20px 16px 8px;max-width:1100px;margin:auto}h1{margin:0;font-size:1.5rem}p.sub{margin:.2rem 0;color:var(--mut)}
+main{max-width:1100px;margin:auto;padding:8px 16px 40px;display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:10px 18px}
+label{display:flex;gap:8px;align-items:flex-start}label small{display:block;color:var(--mut)}
+select,input[type=number],input[type=file]{width:100%;font:inherit;padding:6px;border:1px solid var(--line);border-radius:8px;max-width:100%}
+button{font:inherit;padding:9px 16px;border-radius:9px;border:1px solid var(--acc);background:var(--acc);color:#fff;cursor:pointer}
+button.alt{background:#fff;color:var(--acc)}button:disabled{opacity:.4;cursor:not-allowed}
+.msg.loss{background:#ffe3dc;border:1px solid #d9674a}.loss ul{margin:4px 0}.msg{padding:8px 12px;border-radius:8px;background:#eef6f4;margin:6px 0}.warn{background:#fff1ec}
+table{width:100%;border-collapse:collapse}th,td{border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top;text-align:start}
+td.t{white-space:nowrap;font-family:ui-monospace,monospace;font-size:.82rem;direction:ltr;text-align:left}td.x{white-space:pre-wrap;unicode-bidi:plaintext}
+tr.amb td{background:#ffd9d0}tr.chg td{background:var(--chg)}.scroll{max-height:420px;overflow:auto;border:1px solid var(--line);border-radius:8px}
+.card{min-width:0}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+</style></head><body>
+<header><h1>مُصلح الترجمة العربية <bdi dir="ltr" style="white-space:nowrap">SRT / VTT</bdi></h1>
+<p class="sub">يعمل بالكامل داخل المتصفح. لا يُرفع أي ملف. كل إصلاح اختياري وتشوف المعاينة قبل التحميل، والملف الأصلي ما بيتغير.</p></header>
+<main>
+<section class="card"><div class="row"><input type="file" id="file" accept=".srt,.vtt,.txt"><button class="alt" id="sample">جرّب ملف تجريبي</button></div>
+<div id="info"></div></section>
+<section class="card"><div class="grid">
+<div><b>الترميز</b><br><select id="enc"><option value="auto">تلقائي (يُقترح فقط)</option><option value="utf-8">UTF-8</option><option value="windows-1256">Windows-1256 (عربي قديم)</option></select></div>
+<label><input type="checkbox" id="moj"><span>إصلاح الحروف المشوّهة <bdi dir="ltr">Ø§Ù„…</bdi><small>يظهر فقط لو النص يبدو UTF-8 مقروء بترميز غلط</small></span></label>
+<label><input type="checkbox" id="punct"><span>علامات الترقيم العربية<small>? ← ؟ و , ← ، بجوار النص العربي فقط. الأرقام والروابط والوسوم لا تتغير</small></span></label>
+<label><input type="checkbox" id="marks"><span>إضافة علامات اتجاه RTL للأسطر العربية<small>تغيّر محتوى الملف. بعض المشغّلات تعرضها صح بدونها</small></span></label>
+<label><input type="checkbox" id="clean"><span>حل تداخل التوقيتات<small>يقصّر نهاية الترجمة المتداخلة فقط، ولا يحذف أي ترجمة</small></span></label>
+<label><input type="checkbox" id="drop"><span>حذف الترجمات الفارغة</span></label>
+<div><b>إزاحة التوقيت (مللي ثانية)</b><br><input type="number" id="shift" value="0" step="100"></div>
+<div><b>تحويل معدل الإطارات</b><br><select id="fps"><option value="">بدون</option></select></div>
+<div><b>صيغة الإخراج</b><br><select id="fmt"><option value="">نفس الأصل</option><option value="srt">SRT</option><option value="vtt">VTT</option></select></div>
+</div></section>
+<section class="card"><div class="row"><button id="dl" disabled>تحميل الملف المُصلح</button><button class="alt" id="dlo" disabled>تحميل الأصلي كما هو</button><span id="stat"></span></div><div id="report"></div></section>
+<section class="card"><b>المعاينة (الأصفر = تغيّر)</b><div class="scroll"><table><thead><tr><th>الوقت</th><th>الأصل</th><th>بعد الإصلاح</th></tr></thead><tbody id="rows"></tbody></table></div></section>
+</main>
+<script>(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.SrtFix = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+  var RLM = '\u200F', RLE = '\u202B', PDF = '\u202C';
+  var ARABIC = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
+  var BIDI_CTRL = /[\u200E\u200F\u202A-\u202E\u2066-\u2069\u061C]/g;
+
+  // ---------- time ----------
+  function pad(n, w) { n = String(n); while (n.length < w) n = '0' + n; return n; }
+  function parseTime(s) {
+    var m = /^\s*(?:(\d{1,3}):)?(\d{1,2}):(\d{1,2})[,.](\d{1,3})\s*$/.exec(s);
+    if (!m) return null;
+    var ms = Number((m[4] + '00').slice(0, 3));
+    return (Number(m[1] || 0) * 3600 + Number(m[2]) * 60 + Number(m[3])) * 1000 + ms;
+  }
+  function formatTime(ms, sep) {
+    ms = Math.max(0, Math.round(ms));
+    var h = Math.floor(ms / 3600000), m = Math.floor(ms / 60000) % 60, s = Math.floor(ms / 1000) % 60;
+    return pad(h, 2) + ':' + pad(m, 2) + ':' + pad(s, 2) + (sep || ',') + pad(ms % 1000, 3);
+  }
+
+  // ---------- encoding ----------
+  var cp1256Map = null;
+  function getCp1256() {
+    if (cp1256Map) return cp1256Map;
+    var bytes = new Uint8Array(256); for (var i = 0; i < 256; i++) bytes[i] = i;
+    var str = new TextDecoder('windows-1256').decode(bytes);
+    cp1256Map = {}; for (var j = 0; j < 256; j++) cp1256Map[str[j]] = j;
+    return cp1256Map;
+  }
+  // bytes -> {text, encoding}
+  function decodeBytes(u8) {
+    var enc;
+    if (u8.length >= 3 && u8[0] === 0xEF && u8[1] === 0xBB && u8[2] === 0xBF) enc = 'utf-8-bom';
+    else if (u8.length >= 2 && u8[0] === 0xFF && u8[1] === 0xFE) return { text: new TextDecoder('utf-16le').decode(u8.subarray(2)), encoding: 'utf-16le' };
+    else if (u8.length >= 2 && u8[0] === 0xFE && u8[1] === 0xFF) return { text: new TextDecoder('utf-16be').decode(u8.subarray(2)), encoding: 'utf-16be' };
+    try {
+      var t = new TextDecoder('utf-8', { fatal: true }).decode(u8);
+      if (t.charCodeAt(0) === 0xFEFF) t = t.slice(1);
+      return { text: t, encoding: enc || 'utf-8' };
+    } catch (e) {}
+    return { text: new TextDecoder('windows-1256').decode(u8), encoding: 'windows-1256' };
+  }
+  // Suggest (never auto-apply) a repair: true when re-reading the characters as bytes gives valid UTF-8 containing Arabic
+  function looksMojibake(text) {
+    if (!/[^\x00-\x7F]/.test(text)) return false;
+    var f = fixMojibake(text);
+    return f !== text && ARABIC.test(f) && !/\uFFFD/.test(f);
+  }
+  function fixMojibake(text) {
+    var map = getCp1256(), lat = {};
+    // windows-1252 specials for the 0x80-0x9F range
+    var b = new Uint8Array(32); for (var i = 0; i < 32; i++) b[i] = 0x80 + i;
+    var w1252 = new TextDecoder('windows-1252').decode(b);
+    for (var k = 0; k < 32; k++) lat[w1252[k]] = 0x80 + k;
+    function tryWith(table) {
+      var out = new Uint8Array(text.length * 2), n = 0;
+      for (var p = 0; p < text.length; p++) {
+        var ch = text[p], c = text.charCodeAt(p), v;
+        if (c === 10 || c === 13 || c === 9 || (c >= 32 && c < 127)) v = c;
+        else if (table === 'latin') v = c < 256 ? c : lat[ch];
+        else v = map[ch];
+        if (v === undefined) return null;
+        out[n++] = v;
+      }
+      try { return new TextDecoder('utf-8', { fatal: true }).decode(out.subarray(0, n)); } catch (e) { return null; }
+    }
+    return tryWith('latin') || tryWith('cp1256') || text;
+  }
+  function repairText(text) { return looksMojibake(text) ? { text: fixMojibake(text), repaired: true } : { text: text, repaired: false }; }
+
+  // ---------- parse ----------
+  // cue: {start,end,text,num?,id?,settings?,pre?:[blocks before this cue]}. Nothing is dropped silently: every block that
+  // cannot be understood goes to `lost` (with its text), and the caller must surface it.
+  function parse(text) {
+    text = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+    var isVtt = /^WEBVTT/.test(text);
+    var blocks = text.split(/\n{2,}/), cues = [], warnings = [], warningsAr = [], ambiguous = [], lost = [], pending = [], header = '', tail = [];
+    for (var i = 0; i < blocks.length; i++) {
+      var lines = blocks[i].split('\n');
+      while (lines.length && lines[0].trim() === '') lines.shift();
+      while (lines.length && lines[lines.length - 1].trim() === '') lines.pop();
+      if (!lines.length) continue;
+      if (isVtt && /^WEBVTT/.test(lines[0])) { header = lines.join('\n'); continue; }
+      if (isVtt && /^(NOTE|STYLE|REGION)(\s|$)/.test(lines[0])) { pending.push(lines.join('\n')); continue; }
+      var ti = -1;
+      for (var j = 0; j < Math.min(lines.length, 2); j++) if (lines[j].indexOf('-->') >= 0) { ti = j; break; }
+      if (ti < 0) {
+        var prev = cues[cues.length - 1];
+        if (prev && !pending.length) { prev.text += '\n\n' + lines.join('\n'); ambiguous.push({ cue: cues.length, text: lines.join(' / ').slice(0, 80) }); }
+        else lost.push({ kind: 'unparsed-block', detail: 'Block ' + (i + 1) + ' has no timing line and no cue before it: ' + lines.join(' / ').slice(0, 80), ar: 'الكتلة رقم ' + (i + 1) + ' ما فيها سطر توقيت ومفيش ترجمة قبلها، فمش هتتكتب في الملف الناتج. نصها: ' + lines.join(' / ').slice(0, 80) });
+        continue;
+      }
+      var parts = lines[ti].split('-->');
+      var rest = parts[1].trim().split(/\s+/), st = parseTime(parts[0]), en = parseTime(rest[0]);
+      if (st === null || en === null) { lost.push({ kind: 'bad-time', detail: 'Block ' + (i + 1) + ' skipped, bad time "' + lines[ti].trim() + '": ' + lines.slice(ti + 1).join(' / ').slice(0, 80), ar: 'الكتلة رقم ' + (i + 1) + ' اتخطّت بسبب توقيت غير مقروء "' + lines[ti].trim() + '" ومش هتتكتب في الملف الناتج. نصها: ' + lines.slice(ti + 1).join(' / ').slice(0, 80) }); continue; }
+      var cue = { start: st, end: en, text: lines.slice(ti + 1).join('\n'), src: cues.length };
+      if (ti === 1) { if (isVtt) cue.id = lines[0]; else cue.num = lines[0].trim(); }
+      if (rest.length > 1) cue.settings = rest.slice(1).join(' ');
+      if (pending.length) { cue.pre = pending; pending = []; }
+      cues.push(cue);
+    }
+    tail = pending;
+    return { cues: cues, warnings: warnings, warningsAr: warningsAr, ambiguous: ambiguous, lost: lost, format: isVtt ? 'vtt' : 'srt', header: header, tail: tail };
+  }
+  function cloneCue(c, over) { var o = {}; for (var k in c) o[k] = c[k]; for (var k2 in over) o[k2] = over[k2]; return o; }
+  // what is dropped when writing `cues` in `format` (parse result `p` supplies header/tail)
+  function formatLosses(cues, format, p) {
+    var out = [];
+    if (format === 'vtt') return out;
+    var notes = 0, ids = 0, sets = 0;
+    cues.forEach(function (c) { if (c.pre) notes += c.pre.length; if (c.id) ids++; if (c.settings) sets++; });
+    if (p && p.tail) notes += p.tail.length;
+    if (notes) out.push({ kind: 'vtt-blocks', detail: notes + ' WEBVTT NOTE/STYLE/REGION block(s) cannot be written to SRT and will be dropped', ar: 'عدد ' + notes + ' من كتل WEBVTT (NOTE أو STYLE أو REGION: ملاحظات وأنماط ومناطق) مش مدعومة في SRT وهتتحذف من الملف الناتج.' });
+    if (ids) out.push({ kind: 'vtt-ids', detail: ids + ' cue identifier(s) will be dropped in SRT', ar: 'عدد ' + ids + ' من معرّفات الترجمات (cue identifier) هتتحذف في SRT.' });
+    if (sets) out.push({ kind: 'vtt-settings', detail: sets + ' cue setting(s) (position/align/etc.) will be dropped in SRT', ar: 'عدد ' + sets + ' من إعدادات الترجمات (مكان الظهور والمحاذاة وغيرها) هتتحذف في SRT.' });
+    if (p && p.header && p.header.indexOf('\n') >= 0) out.push({ kind: 'vtt-header', detail: 'WEBVTT header metadata lines will be dropped in SRT', ar: 'أسطر بيانات الترويسة الإضافية في WEBVTT هتتحذف في SRT.' });
+    return out;
+  }
+  function serialize(cues, format, p) {
+    var vtt = format === 'vtt', sep = vtt ? '.' : ',';
+    var out = cues.map(function (c, i) {
+      var pre = vtt && c.pre ? c.pre.join('\n\n') + '\n\n' : '';
+      var head = vtt ? (c.id ? c.id + '\n' : '') : (i + 1) + '\n';
+      return pre + head + formatTime(c.start, sep) + ' --> ' + formatTime(c.end, sep) + (vtt && c.settings ? ' ' + c.settings : '') + '\n' + c.text;
+    }).join('\n\n');
+    if (vtt && p && p.tail && p.tail.length) out += (out ? '\n\n' : '') + p.tail.join('\n\n');
+    var hdr = vtt ? ((p && p.header && /^WEBVTT/.test(p.header)) ? p.header : 'WEBVTT') + '\n\n' : '';
+    return hdr + out + '\n';
+  }
+
+  // ---------- RTL punctuation ----------
+  var DIG = '0-9\u0660-\u0669\u06F0-\u06F9';
+  function fixLine(line, o) {
+    if (!ARABIC.test(line)) return line;
+    var s = line, protectedTags = [];
+    s = s.replace(/<[^>]*>|\{[^}]*\}|https?:\/\/\S+/g, function (m) { protectedTags.push(m); return '\uE000' + (protectedTags.length - 1) + '\uE001'; });
+    if (o.punct) {
+      // Latin punctuation next to Arabic text -> Arabic punctuation (not inside numbers like 1,5)
+      s = s.replace(new RegExp('(^|[^' + DIG + '])\\?', 'g'), function (m, a) { return a + '\u061F'; });
+      s = s.replace(new RegExp('([\\u0600-\\u06FF\\)\\]"\u201D])\\s*\\?', 'g'), '$1\u061F');
+      s = s.replace(/([\u0600-\u06FF\)\]"\u201D])\s*;/g, '$1\u061B');
+      s = s.replace(/([\u0600-\u06FF\)\]"\u201D]),/g, '$1\u060C');
+      s = s.replace(/\s+([\u061F\u060C\u061B.!:])/g, '$1');            // no space before punctuation
+      s = s.replace(/([\u061F\u060C\u061B!:])(?=[^\s\u202C\u200F\u061F\u060C\u061B!.:"\)\]\u201D\u2026-])/g, '$1 '); // space after
+      s = s.replace(/\.{3,}|\u2026/g, '\u2026');
+    }
+    s = s.replace(/\uE000(\d+)\uE001/g, function (m, i) { return protectedTags[+i]; });
+    if (o.marks && s.charAt(0) !== RLE) s = RLE + s + PDF;
+    return s;
+  }
+  function fixText(text, o) { o = o || {}; return text.split('\n').map(function (l) { return fixLine(l, o); }).join('\n'); }
+
+  // ---------- timing ----------
+  function shift(cues, ms) { return cues.map(function (c) { return cloneCue(c, { start: Math.max(0, c.start + ms), end: Math.max(0, c.end + ms) }); }); }
+  function stretch(cues, factor) { return cues.map(function (c) { return cloneCue(c, { start: Math.round(c.start * factor), end: Math.round(c.end * factor) }); }); }
+  var FPS = { '23.976': 24000 / 1001, '24': 24, '25': 25, '29.97': 30000 / 1001, '30': 30 };
+  function fpsFactor(from, to) { if (!FPS[from] || !FPS[to]) throw new Error('unsupported fps'); return FPS[from] / FPS[to]; }
+  // Sort by start and trim overlapping ends. Never deletes cues. A cue is only shortened if it keeps >= minDuration;
+  // otherwise the overlap is left and counted in `unresolved`. Zero/negative durations are counted in `invertedFixed`.
+  function cleanTiming(cues, o) {
+    o = o || {}; var gap = o.gap == null ? 40 : o.gap, minDur = o.minDuration == null ? 500 : o.minDuration;
+    var changes = 0, unresolved = 0, inverted = 0, reordered = 0;
+    var out = cues.map(function (c, i) { return cloneCue(c, { _i: i }); })
+      .sort(function (a, b) { return a.start - b.start || a.end - b.end || a._i - b._i; });
+    out.forEach(function (c, i) { if (c._i !== i) reordered++; delete c._i; });
+    for (var i = 0; i < out.length; i++) {
+      var c = out[i];
+      if (c.end <= c.start) { c.end = c.start + minDur; inverted++; }
+      var n = out[i + 1];
+      if (n && c.end > n.start - gap) {
+        var ne = n.start - gap;
+        if (ne - c.start >= minDur) { c.end = ne; changes++; } else unresolved++;
+      }
+    }
+    return { cues: out, changes: changes, unresolved: unresolved, invertedFixed: inverted, reordered: reordered > 0 };
+  }
+  function removeEmpty(cues) { return cues.filter(function (c) { return c.text.replace(BIDI_CTRL, '').trim() !== ''; }); }
+
+  // Every repair is opt-in. opts: encoding ('utf-8'|'windows-1256'|'auto'), repairMojibake, punct, marks, shiftMs, stretch,
+  // cleanTiming, dropEmpty, format. report.losses lists anything the output loses versus the input: the UI must make the user
+  // acknowledge these before offering the fixed download. report.blocked is set when there is nothing safe to write.
+  function process(input, opts) {
+    opts = opts || {};
+    var text, encoding = 'text', report = { suggestions: [], suggestionsAr: [], losses: [], notes: [], notesAr: [], warningsAr: [] };
+    if (typeof input === 'string') { text = input; }
+    else if (opts.encoding === 'windows-1256' || opts.encoding === 'utf-8') {
+      var u = input; if (u.length >= 3 && u[0] === 0xEF && u[1] === 0xBB && u[2] === 0xBF) u = u.subarray(3);
+      text = new TextDecoder(opts.encoding).decode(u); encoding = opts.encoding;
+    } else { var d = decodeBytes(input); text = d.text; encoding = d.encoding; if (d.encoding === 'windows-1256') { report.suggestions.push('File is not valid UTF-8; decoded as windows-1256 (a guess). Check the preview.'); report.suggestionsAr.push('الملف مش UTF-8 صالح، فتم فتحه بترميز Windows-1256 كتخمين. راجع المعاينة وتأكد إن الحروف سليمة.'); } }
+    if (looksMojibake(text)) { if (opts.repairMojibake) { text = fixMojibake(text); report.mojibakeRepaired = true; } else { report.suggestions.push('Text looks like UTF-8 read as the wrong encoding. Enable "repair mojibake" to preview a fix.'); report.suggestionsAr.push('النص شكله UTF-8 اتقرا بترميز غلط. فعّل "إصلاح الحروف المشوّهة" لمعاينة الإصلاح.'); } }
+    var p = parse(text), cues = p.cues;
+    report.encoding = encoding; report.warnings = p.warnings.slice(); report.warningsAr = p.warningsAr.slice(); report.inputCues = cues.length;
+    p.lost.forEach(function (l) { report.losses.push(l); });
+    p.ambiguous.forEach(function (a) { report.losses.push({ kind: 'ambiguous-continuation', cue: a.cue, detail: 'Text after a blank line (no timing line) was appended to cue ' + a.cue + ' of the source: "' + a.text + '". It may be a second line of that cue or a stray block. Check it.', ar: 'فيه نص بعد سطر فارغ بدون سطر توقيت، واتضاف لآخر الترجمة رقم ' + a.cue + ' في الملف الأصلي: "' + a.text + '". ممكن يكون سطر تاني من نفس الترجمة أو كتلة تايهة، فراجعه في المعاينة (الصف مظلّل).' }); });
+    var outFormat = opts.format || p.format;
+    if (p.format === 'srt' && outFormat === 'srt') {
+      var renum = cues.some(function (c, i) { return c.num !== undefined && String(c.num) !== String(i + 1); });
+      if (renum) { report.notes.push('Cue numbers in the original are not 1..N; SRT output renumbers cues 1..N.'); report.notesAr.push('أرقام الترجمات في الأصل مش متسلسلة من 1 إلى N، والملف الناتج هيعيد ترقيمها بالتسلسل.'); }
+    }
+    formatLosses(cues, outFormat, p).forEach(function (l) { report.losses.push(l); });
+    if (opts.dropEmpty) { var n0 = cues.length; cues = removeEmpty(cues); report.droppedEmpty = n0 - cues.length; if (report.droppedEmpty) { report.notes.push(report.droppedEmpty + ' empty cue(s) removed (you enabled this).'); report.notesAr.push('اتحذفت ' + report.droppedEmpty + ' ترجمة فارغة (إنت فعّلت الخيار ده).'); } }
+    if (opts.stretch) cues = stretch(cues, opts.stretch);
+    if (opts.shiftMs) {
+      var before = cues; cues = shift(cues, opts.shiftMs);
+      var clip = []; cues.forEach(function (c, i) { if (c.start !== before[i].start + opts.shiftMs || c.end !== before[i].end + opts.shiftMs) clip.push(i + 1); });
+      report.clippedToZero = clip.length;
+      if (clip.length) if (clip.length) { var cl = clip.slice(0, 10).join('، ') + (clip.length > 10 ? '، ...' : ''); report.losses.push({ kind: 'shift-clipped', ar: 'عدد ' + clip.length + ' ترجمة كانت هتبدأ أو تنتهي قبل 00:00:00 فاتثبّتت على الصفر (أرقام الترجمات: ' + cl + '). مدد الترجمات دي هتتغير.', detail: clip.length + ' cue(s) would start/end before 00:00:00 and were clamped to zero (cue numbers: ' + clip.slice(0, 10).join(', ') + (clip.length > 10 ? ', ...' : '') + '). Durations of those cues change.' }); }
+    }
+    if (opts.punct || opts.marks) { var ch = 0; cues = cues.map(function (c) { var t = fixText(c.text, { punct: !!opts.punct, marks: !!opts.marks }); if (t !== c.text) ch++; return cloneCue(c, { text: t }); }); report.textChangedCues = ch; }
+    if (opts.cleanTiming) {
+      var t = cleanTiming(cues, opts); cues = t.cues; report.timingFixes = t.changes;
+      if (t.reordered) { report.notes.push('Cues were out of order in the input and have been sorted by start time.'); report.notesAr.push('الترجمات كانت مش مرتبة زمنيًا في الأصل واتم ترتيبها حسب وقت البداية.'); }
+      if (t.invertedFixed) { var md = opts.minDuration == null ? 500 : opts.minDuration; report.notes.push(t.invertedFixed + ' cue(s) had end <= start; end set to start + ' + md + ' ms.'); report.notesAr.push(t.invertedFixed + ' ترجمة كان وقت نهايتها قبل أو يساوي بدايتها، واتضبطت النهاية على البداية + ' + md + ' مللي ثانية.'); }
+      if (t.unresolved) { report.warnings.push(t.unresolved + ' overlap(s) were NOT changed because trimming would make a cue shorter than the minimum duration. Check them manually.'); report.warningsAr.push('عدد ' + t.unresolved + ' تداخل لم يتغيّر لأن التقصير كان هيخلي الترجمة أقصر من الحد الأدنى للمدة. راجعها يدويًا.'); }
+    }
+    report.outputCues = cues.length;
+    if (!cues.length) { report.blocked = 'No usable cues found. Nothing to write.'; report.blockedAr = 'ما لقيناش ترجمات صالحة في الملف، فمفيش حاجة تتكتب.'; }
+    var cleanP = { header: p.header, tail: p.tail };
+    return { text: report.blocked ? '' : serialize(cues, outFormat, cleanP), cues: cues, report: report, parsed: p };
+  }
+
+  return { parseTime: parseTime, formatTime: formatTime, decodeBytes: decodeBytes, looksMojibake: looksMojibake, fixMojibake: fixMojibake,
+    repairText: repairText, formatLosses: formatLosses, parse: parse, serialize: serialize, fixLine: fixLine, fixText: fixText, shift: shift, stretch: stretch,
+    fpsFactor: fpsFactor, cleanTiming: cleanTiming, removeEmpty: removeEmpty, process: process, RLE: RLE, PDF: PDF, RLM: RLM };
+});
+</script>
+<script>
+var S=SrtFix;var $=function(i){return document.getElementById(i)},bytes=null,name='subtitle.srt',last=null,lossKey='',acked=false;
+[['23.976','25'],['25','23.976'],['24','25'],['25','24'],['30','29.97'],['29.97','30'],['23.976','24'],['24','23.976']].forEach(function(p){var o=document.createElement('option');o.value=p.join('>');o.textContent=p[0]+' ← '+p[1]+'  (fps)';$('fps').appendChild(o)});
+function esc(s){return s.replace(/[&<>]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;'}[c]})}
+function vis(s){return esc(s).replace(/&lt;[^&]*?&gt;|\{[^}]*\}/g,function(t){return '<bdi dir="ltr" style="color:#8a5a00;font-family:ui-monospace,monospace;font-size:.85em">'+t+'</bdi>'}).replace(/[\u200F\u202B\u202C]/g,'<span title="علامة اتجاه" style="color:#0f6b5c">⁋</span>')}
+function run(){
+  if(!bytes)return;
+  var fp=$('fps').value,stretch=0;if(fp){var a=fp.split('>');stretch=S.fpsFactor(a[0],a[1])}
+  var o={encoding:$('enc').value,repairMojibake:$('moj').checked,punct:$('punct').checked,marks:$('marks').checked,cleanTiming:$('clean').checked,dropEmpty:$('drop').checked,shiftMs:parseInt($('shift').value||'0',10),stretch:stretch,format:$('fmt').value||undefined};
+  var res=S.process(bytes,o),orig=S.process(bytes,{encoding:$('enc').value,repairMojibake:$('moj').checked});last=res;
+  var r=res.report,h='';
+  h+='<div class="msg">الترميز: <b>'+r.encoding+'</b> · ترجمات الإدخال '+r.inputCues+' · الإخراج '+r.outputCues+(r.timingFixes?' · تعديلات توقيت '+r.timingFixes:'')+(r.textChangedCues?' · أسطر تغيّرت '+r.textChangedCues:'')+(r.clippedToZero?' · '+r.clippedToZero+' عدّلنا بدايتها لتبدأ من صفر':'')+'</div>';
+  (r.notesAr||[]).forEach(function(s){h+='<div class="msg">ملاحظة: '+esc(s)+'</div>'});
+  if(r.blocked)h+='<div class="msg warn"><b>لا يمكن التحميل:</b> '+esc(r.blockedAr||r.blocked)+'</div>';
+  var key=(r.losses||[]).map(function(l){return l.kind+l.detail}).join('|');
+  if(key!==lossKey){lossKey=key;acked=false}
+  if(r.losses&&r.losses.length){h+='<div class="msg loss"><b>تنبيه: الملف الناتج سيفقد أو يغيّر ما يلي:</b><ul>';r.losses.forEach(function(l){h+='<li>'+esc(l.ar||l.detail)+'</li>'});h+='</ul><label><input type="checkbox" id="ack"'+(acked?' checked':'')+'><span>فهمت وأريد التحميل رغم ذلك (الملف الأصلي لا يتأثر)</span></label></div>'}
+  (r.suggestionsAr||[]).forEach(function(s){h+='<div class="msg warn">اقتراح: '+esc(s)+'</div>'});
+  (r.warningsAr||[]).forEach(function(s){h+='<div class="msg warn">'+esc(s)+'</div>'});
+  $('report').innerHTML=h;
+  var oc=orig.cues,tb='';var needAck=r.losses&&r.losses.length;var amb={};(r.losses||[]).forEach(function(l){if(l.kind==='ambiguous-continuation')amb[l.cue-1]=1});
+  for(var i=0;i<res.cues.length;i++){var c=res.cues[i],b=oc[c.src]||oc[i]||{start:0,end:0,text:''};
+    var changed=(c.text!==b.text)||c.start!==b.start||c.end!==b.end;
+    var isAmb=amb[c.src];tb+='<tr'+(isAmb?' class="amb"':(changed?' class="chg"':''))+'><td class="t">'+S.formatTime(b.start)+'<br>'+S.formatTime(b.end)+(changed&&(c.start!==b.start||c.end!==b.end)?'<br>→ '+S.formatTime(c.start)+'<br>'+S.formatTime(c.end):'')+(isAmb?'<br><b style="color:#b3321a">⚠ نص مضاف بعد سطر فارغ</b>':'')+'</td><td class="x">'+vis(b.text)+'</td><td class="x">'+vis(c.text)+'</td></tr>';
+    if(i>=499){tb+='<tr><td colspan="3">المعاينة تعرض أول 500 ترجمة فقط، والتحميل يشمل الكل.</td></tr>';break}}
+  $('rows').innerHTML=tb;$('dlo').disabled=false;$('dl').disabled=!!r.blocked||(needAck&&!acked);var ak=$('ack');if(ak)ak.onchange=function(){acked=ak.checked;$('dl').disabled=!acked};
+  $('stat').textContent=o.encoding==='auto'&&r.encoding==='windows-1256'?'ترميز مُخمَّن، راجع المعاينة':'';
+}
+function load(u8,n){bytes=u8;name=n;$('info').innerHTML='<div class="msg">'+esc(n)+' · '+u8.length+' بايت</div>';run()}
+$('file').onchange=function(e){var f=e.target.files[0];if(!f)return;f.arrayBuffer().then(function(b){load(new Uint8Array(b),f.name)})};
+$('sample').onclick=function(){var t='1\n00:00:01,000 --> 00:00:03,500\n<i>مرحبا بكم في القناة.</i>\n\n2\n00:00:03,400 --> 00:00:06,000\nكيف حالك اليوم?\nI\'m fine, thanks.\n\n3\n00:00:06,250 --> 00:00:09,000\nالسعر 1,5 دولار, وهو رخيص جدا\n';load(new TextEncoder().encode(t),'sample.srt')};
+['enc','moj','punct','marks','clean','drop','shift','fps','fmt'].forEach(function(i){$(i).onchange=run;$(i).oninput=run});
+function dl(data,n,type){var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:type}));a.download=n;a.click()}
+$('dl').onclick=function(){var ext=(last.text.indexOf('WEBVTT')===0)?'.vtt':'.srt';dl(new Blob([new Uint8Array([0xEF,0xBB,0xBF]),last.text]),name.replace(/\.[^.]+$/,'')+'.fixed'+ext,'text/plain;charset=utf-8')};
+$('dlo').onclick=function(){dl(bytes,name,'application/octet-stream')};
+</script></body></html>
